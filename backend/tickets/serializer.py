@@ -1,0 +1,98 @@
+from importlib.metadata import requires, version
+from unicodedata import category
+from secrets import choice
+from backend.tickets.models import ServiceRequest
+from rest_framework import serializers
+from .models import TicketCategory,Ticket,Incident,ServiceRequest,TicketType,TicketPriority
+
+class TicketCategorySerializer(serializers.ModelSerializer):
+    class Meta:
+        model=TicketCategory
+        fields=(
+            'id','created_at','updated_at','is_active','name','parent','ticket_type','default_team','approval_type',
+            'default_priority','form_schema','checklist_template',
+        )
+        read_only_fields=(
+            'id','created_at','updated_at'
+        )
+
+class TicketSerializer(serializers.ModelSerializer):
+    category_name=serializers.CharField(
+        source='category.name',
+        read_only=True
+    )
+    requester_name=serializers.CharField(
+        source='requester.full_name',
+        read_only=True
+    )
+    team_name=serializers.CharField(
+        source='team.name',
+        read_only=True
+    )
+    assignee_name=serializers.CharField(
+        source='assignee.full_name',
+        read_only=True,
+        allow_null=True
+    )
+    incident_detail=IncidentdetailSerializer(
+        read_only=True
+    )
+    service_request_detail=ServiceRequestDetailSerializer(
+        read_only=True
+    )
+    class Meta:
+        model=Ticket
+        fields=(
+            'id','number','type','title','description','status','priority',
+            'priority_overridden','category','requester','team','assignee',
+            'related_ticket','version','reopen_count','first_responded_at',
+            'resolved_at','closed_at','category_name','requester_name',
+            'team_name','assignee_name','incident_detail','service_request_detail',
+            'created_at','updated_at'
+        )
+        read_only_fields=fields
+
+class IncidentdetailSerializer(serializers.ModelSerializer):
+    class Meta:
+        model=Incident
+        fields=(
+            'impact','ticket','urgency','affected_service'
+        )
+        
+class ServiceRequestDetailSerializer(serializers.ModelSerializer):
+    class Meta:
+        model=ServiceRequest
+        fields=(
+            'ticket','schema_snapshot','checklist','form_data'
+        )
+
+#class TicketCreteSerializer(serializers.Serializer):
+    #type=serializers.CharField(choices=TicketType.choices)
+    #category=serializers.PrimaryKeyRelatedField()
+    
+class TicketUpdateSerializer(serializers.ModelSerializer):
+    version=serializers.IntegerField(min_value=1,required=True)
+    class Meta:
+        model=Ticket
+        fields=(
+            'title','description','category','version'
+        )
+class TicketVersionSerializer(serializers.Serializer):
+    version=serializers.IntegerField(min_value=1)
+
+class TicketAssginSerializer(serializers.Serializer):
+    team_id=serializers.IntegerField(min_value=1,required=False)
+    assignee_id=serializers.IntegerField(min_value=1,required=False)
+    reason=serializers.CharField(required=False,allow_blank=True)
+    version=serializers.IntegerField(min_value=1)
+
+class TicketPriorityOverrideSerializer(serializers.Serializer):
+    priority=serializers.ChoiceField(choices=TicketPriority.choices)
+    reason=serializers.CharField(min_length=1,max_length=2000,required=False)
+    version=serializers.IntegerField(min_length=1)
+    
+class TicketTransitionSerializer(serializers.Serializer):
+    to_status=serializers.ChoiceField(choice=Ticket.Status.choices)
+    reason=serializers.CharField(required=False,allow_blank=True)
+    comment=serializers.CharField(required=False)    
+    version=serializers.IntegerField(min_value=1)
