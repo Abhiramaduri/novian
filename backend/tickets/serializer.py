@@ -3,7 +3,7 @@ from unicodedata import category
 from secrets import choice
 from backend.tickets.models import ServiceRequest
 from rest_framework import serializers
-from .models import TicketCategory,Ticket,Incident,ServiceRequest,TicketType,TicketPriority
+from .models import TicketCategory,Ticket,Incident,ServiceRequest,TicketType,TicketPriority,Resolution,Approval,TicketComment,TicketAttachment
 
 class TicketCategorySerializer(serializers.ModelSerializer):
     class Meta:
@@ -96,3 +96,79 @@ class TicketTransitionSerializer(serializers.Serializer):
     reason=serializers.CharField(required=False,allow_blank=True)
     comment=serializers.CharField(required=False)    
     version=serializers.IntegerField(min_value=1)
+
+class TicketResolvedSerializer(serializers.Serializer):
+    code=serializers.ChoiceField(choices=Resolution.Code.choices)
+    notes=serializers.CharField(min_length=10)
+    troubleshooting_steps=serializers.CharField(required=False,allow_blank=True,default='')
+    version=serializers.IntegerField(min_value=1)
+
+class TicketReopenSerializer(serializers.Serializer):
+    reason=serializers.CharField(min_length=1)
+    version=serializers.IntegerField(min_value=1)
+
+class TicketCheckListUpdateSerializer(serializers.Serializer):
+    key=serializers.CharField(max_length=100)
+    done=serializers.BooleanField()
+    version=serializers.IntegerField(min_value=1)
+
+class ApprovalSerializer(serializers.ModelSerializer):
+    ticket_number=serializers.CharField(source='ticket.number',read_only=True)
+    approver_name=serializers.CharField(source='approver.full_name',read_only=True)
+    
+    class Meta:
+        Model=Approval
+        fields=(
+            'id','ticket','approver','decsion','comment','decided_at','ticket_number',
+            'approver_name','created_at','updated_at'
+        )
+        read_only_fields=fields
+
+class ApprovalDecisionSerializers(serializers.Serializer):
+    decision=serializers.CharField(choices=[
+        (
+            Approval.Decision.APPROVED,'Approved'
+        ),
+        (
+            Approval.Decision.REJECTED,'Rejected'
+        )
+    ])
+    
+    comment=serializers.CharField(required=False,allow_blank=True,default='')
+
+class ResoultionSerializer(serializers.ModelSerializer):
+    resolved_by_name=serializers.CharField(source='resolved_by.full_name',read_only=True,allow_null=True)
+
+    class Meta:
+        model=Resolution
+        fields=(
+            'id','ticket','code','notes','troubleshooting_steps','resolved_by','resolved_at',
+            'resolved_by_name','superseded_at','created_at','updated_at'    
+            )
+        read_only_fields=fields
+
+class TicketCommentSerializer(serializers.ModelSerializer):
+    author_name=serializers.CharField(source='author.full_name',read_only=True)
+
+    class Meta:
+        model=TicketComment
+
+        fields=(
+            'id','ticket','author','author_name','visibility','body','created_at','updated_at'        
+        )
+
+        read_only_fields=fields
+
+class TicketAttachmentSerializer(serializers.ModelSerializer):
+    uploaded_by_name=serializers.CharField(source='uploaded_by.full_name',read_only=True)
+
+    class Meta:
+        model=TicketAttachment
+
+        fields=(
+            'id','ticket','comment','uploaded_by','uploaded_by_name','original_name','storage_key',
+            'mime','size_bytes','sha256','scan_status','visibility','created_at','updated_at'
+        )
+
+        read_only_fields=fields
+
