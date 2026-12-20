@@ -1,9 +1,11 @@
+from django.contrib.messages import error
+from django.db.models.query import QuerySet
 from importlib.metadata import requires, version
 from unicodedata import category
 from secrets import choice
-from backend.tickets.models import ServiceRequest
+from backend.tickets.models import ServiceRequest, Visibility
 from rest_framework import serializers
-from .models import TicketCategory,Ticket,Incident,ServiceRequest,TicketType,TicketPriority,Resolution,Approval,TicketComment,TicketAttachment
+from .models import TicketCategory,Ticket,Incident,ServiceRequest,TicketType,TicketPriority,Resolution,Approval,TicketComment,TicketAttachment,TicketAssignmentHistory,TicketStatusHistory,Feedback
 
 class TicketCategorySerializer(serializers.ModelSerializer):
     class Meta:
@@ -66,10 +68,54 @@ class ServiceRequestDetailSerializer(serializers.ModelSerializer):
             'ticket','schema_snapshot','checklist','form_data'
         )
 
-#class TicketCreteSerializer(serializers.Serializer):
-    #type=serializers.CharField(choices=TicketType.choices)
-    #category=serializers.PrimaryKeyRelatedField()
-    
+class TicketCreteSerializer(serializers.Serializer):
+    type=serializers.CharField(choices=TicketType.choices)
+    category=serializers.PrimaryKeyRelatedField(
+        queryset=TicketCategory.objects.filter(
+            is_active=True
+        )
+    )
+    title=serializers.CharField(min_length=5,max_length=200)
+    description=serializers.CharField(min_length=10,max_length=10000)
+    impact=serializers.ChoiceField(
+        choices=Incident.Level.choices,required=False
+    )
+    urgeny=serializers.CharField(
+        choices=Incident.Level.choices,required=False
+    )
+    affected_service=serializers.CharField(
+        max_length=100,
+        required=False,
+        allow_blank=True,
+        allow_null=True,
+    )
+    form_data=serializers.JSONField(required=False,default=dict)
+    related_ticket=serializers.PrimaryKeyRelatedField(
+        queryset=Ticket.objects.all(),required=False,allow_null=True
+    )
+    def validate(self,attrs):
+        ticket_type=attrs['type']
+        category=attrs['category']
+
+        if category.ticket_type != ticket_type:
+            raise serializers.ValidationError(
+                {'category':'Category ticket_type does not match ticket type.'}
+            )
+        if ticket_type==TicketType.INCIDENT:
+            errors={}
+            if 'impact' not in attrs:
+                errors['impact']='Impact is required for incidents.'
+            if 'urgency' not in attrs:
+                errors['urgency']='Urgency is required for incident.'
+            if errors:
+                raise serializers.ValidationError(errors)
+            elif ticket_type==TicketType.SERVICE_REQUEST:
+                if not isinstance(attrs.get('form_data'.{}),dict):
+                    raise serializers.ValidationError(
+                        {'form_data':'form_data must be a JSON object.'}
+                    )
+                    return attrs
+            
 class TicketUpdateSerializer(serializers.ModelSerializer):
     version=serializers.IntegerField(min_value=1,required=True)
     class Meta:
@@ -170,5 +216,43 @@ class TicketAttachmentSerializer(serializers.ModelSerializer):
             'mime','size_bytes','sha256','scan_status','visibility','created_at','updated_at'
         )
 
+        read_only_fields=fields
+
+class TicketAttachmentUploadAttachment(serializers.Serializer):
+    file=serializers.FileField()
+    visibilty=serializers.ChoiceField(
+        choices=Visibility.choices,
+        default=Visibility.PUBLIC
+    )
+    comment=serializers.PrimaryKeyRelatedField(
+        queryset=TicketComment.objects.all(),
+        required=False,
+        allow_null=True
+    )
+
+class TicketAssignmentHistorySerializer(serializers.ModelSerializer):
+    class Meta:
+        model=TicketAssignmentHistory
+        fields=(
+            'id','ticket','from_team','to_team','from_agent','to_agent',
+            'changed_by','reason','created_at'
+        )
+        read_only_fields=fields
+
+class TicketStatusHistorySerializer(serializers.ModelSerializer):
+    class Meta:
+        model=TicketStatusHistory
+        fields=(
+            'id','ticket','from_status','to_status',
+            'changed_by','reason','created_at'
+        )
+        read_only_fields=fields
+
+class FeedbackSerializer(serializers.ModelSerializer):
+    class Meta:
+        model=Feedback
+        fields=(
+            'id','ticket','rating','comment','created_at','updated_at'
+        )
         read_only_fields=fields
 
