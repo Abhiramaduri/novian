@@ -54,3 +54,52 @@ class TeamMembershipSerializer(serializers.ModelSerializer):
         read_only_fields=(
             'id','created_at','updated_at'
         )
+class UserCreateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model=User
+        fields=(
+            'id','email','full_name','role','department'
+        )
+        read_only_fields=(
+            'id'
+        )
+class UserAdminUpdateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model=User
+        fields=(
+            'full_name','role','department','email','job_title','phone','timezone','is_active'
+        )
+        
+class MeUpdateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model=User
+        fields=(
+            'full_name','phone','email','timezone','job_title'
+        )
+class AvailabilityUpdateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model=User
+        fields=(
+            'is_available'
+        )
+class LoginSerializer(serializers.Serializer):
+    email=serializers.EmailField()
+    password=serializers.CharField(write_only=True)
+
+class PasswordResetRequestSerializer(serializers.Serializer):
+    email=serializers.EmailField()
+
+class PasswordResetConfirmSerializer(serializers.Serializer):
+    uid=serializers.CharField()
+    token=serializers.CharField()
+    password=serializers.CharField(write_only=True,min_length=10,max_length=50)
+
+class PasswordChangedSuccessfullySerializer(serializers.Serializer):
+    current=serializers.CharField(write_only=True)
+    new=serializers.CharField(write_only=True,min_length=10,max_length=50)
+
+class TeamMembersUpdateSerializer(serializers.Serializer):
+    user_ids=serializers.ListField(
+        child=serializers.UUIDField(),
+        allow_empty=True
+    )
