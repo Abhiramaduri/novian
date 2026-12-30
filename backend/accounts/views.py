@@ -1,3 +1,4 @@
+from django.db import IntegrityError, transaction
 from django.core import paginator
 from django.db.models import query
 from backend.ai import serializer
@@ -9,6 +10,7 @@ from django.shortcuts import get_object_or_404
 from rest_framework.permissions import AllowAny,BasePermission
 from rest_framework import status
 from .models import Department,User,SupportTeam,TeamMembership
+from rest_framework.pagination import PageNumberPagination
 from .serializers import UserSerializer,DepartmentSerializer,SupportTeamSerializer,TeamMembershipSerializer,UserCreateSerializer,UserAdminUpdateSerializer,MeUpdateSerializer,AvailabilityUpdateSerializer,LoginSerializer,PasswordResetRequestSerializer,PasswordResetConfirmSerializer,PasswordChangedSuccessfullySerializerm,TeamMembersUpdateSerializer
 
 STAFF_ROLES={
@@ -50,6 +52,23 @@ class IsSystemAdmin(IsSessionAuthenticated):
         if not super().has_permission(request,view):
             return False
         return request.account_user.role==User.Role.ADMIN
+
+class IsStaffUser(IsSessionAuthenticated):
+    def has_permission(self,request,view):
+        if not super().has_permission(request,view):
+            return False
+        return request.account_user.role in STAFF_ROLES
+
+class IsAgentOrManager(IsSessionAuthenticated):
+    def has_object_permission(self,request,view):
+        if not super().has_permission(request,view):
+            return False
+        return request.account_user.role in (User.Role.AGENT,User.Role.MANAGER)
+
+class StandardPagination(PageNumberPagination):
+    page_size=25
+    page_size_query_param='page_size'
+    max_page_size=100
 # ─────────────────────────────────────────────────────────
 # LOGIN
 # ─────────────────────────────────────────────────────────
@@ -121,7 +140,7 @@ def me_availability_view(request):
     return Response(UserSerializer(user).data,status=status.HTTP_200_OK)
 
 # ─────────────────────────────────────────────────────────
-# List User
+# List Users
 # ─────────────────────────────────────────────────────────
 @api_view(['POST','GET'])
 @permission_classes([IsAdminOrManager])
@@ -197,3 +216,113 @@ def user_update_view(reuqest,pk):
             )
     serializer.save()
     return Response(UserSerializer(user).data,status=status.HTTP_200_OK)
+
+# ─────────────────────────────────────────────────────────
+#List department,create Department
+# ─────────────────────────────────────────────────────────
+@api_view(['GET','POST'])
+@permission_classes([IsSystemAdmin])
+def department_list_create_view(request):
+    if request.method=='GET':
+        departments=Department.objects.select_related('head').order_by('name')
+        return Response(DepartmentSerializer(departments,many=True).data,status=status.HTTP_200_OK)
+
+    if request.account_user.role != User.Role.ADMIN:
+        return Response(
+            {'detail':'Only Admins are allowed'},
+            status=status.HTTP_409_CONFLICT,
+        )
+    serializer=DepartmentSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    try:
+        department=serializer.save()
+    except IntegrityError:
+        return Response({'detail':'A department with this name already exists'},status=status.HTTP_409_CONFLICT)
+
+    return Response(DepartmentSerializer(department).data,status=status.HTTP_201_CREATED)
+
+# ─────────────────────────────────────────────────────────
+#Update Department
+# ─────────────────────────────────────────────────────────
+@api_view(['PATCH'])
+@permission_classes([IsSystemAdmin])
+def department_update(request,pk):
+    department=get_object_or_404(Department.objects.select_related('head'),pk=pk)
+    serializer=DepartmentSerializer(department,data=request.data,partial=True)
+    serializer.is_valid(raise_exception=True)
+    
+    try:
+        serializer.save()
+    except IntegrityError:
+        return Response({'detail':'A department with this name already exists'},status=status.HTTP_409_CONFLICT)
+    
+    return Response(serializer.data,status=status.HTTP_200_OK)
+# ─────────────────────────────────────────────────────────
+#List Support teams,Update Create teams
+# ─────────────────────────────────────────────────────────
+@api_view(['GET','POST'])
+@permission_classes([IsStaffUser])
+def support_team_view(request):
+    support_team=SupportTeam.objects.select_related('manager')
+    return Response(SupportTeamSerializer(support_team,many=True).data,status=status.HTTP_200_OK)
+
+    serializer=SupportTeamSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    support_team=serializer.save()
+    
+    return Response(SupportTeamSerializer(support_team).data,status=status.HTTP_201_CREATED)
+
+# ─────────────────────────────────────────────────────────
+#Update Support teams
+# ─────────────────────────────────────────────────────────
+@api_view(['PATCH'])
+@permission_classes([IsSystemAdmin])
+def update_support_team(request,pk):
+    support_team=get_object_or_404(SupportTeam.object.select_related('manager'),pk=pk)
+    serializer=SupportTeamSerializer(support_team,data=request.data,partial=True)
+    serializer.is_valid(raise_exception=True)
+    
+    serializer.save()
+    
+    return Response(serializer.data,status=status.HTTP_200_OK)
+
+# ─────────────────────────────────────────────────────────
+#Replace Team Members
+# ─────────────────────────────────────────────────────────
+@api_view(['PUT'])
+@permission_classes([IsSystemAdmin])
+def replace_team_members(request,pk):
+    team=get_object_or_404(SupportTeam,pk=pk)
+    serializer=TeamMembersUpdateSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+
+    user_ids=list(dict.fromkeys(serializer.validated_data['user_ids']))
+    users=list(User.objects.filter(id__in=user_ids,is_active=True))
+    if len(users) != len(user_ids):
+        return Response(
+            {'user_ids':['One or more users do not exists or are inactive']},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+    non_staff=[str(u.id)for u in users if u.role not in STAFF_ROLES]
+    if non_staff:
+        return Response(
+            {'user_ids':['Only staff users can be members of a support team.']},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    with transaction.atomic():
+        TeamMembership.objects.filter(team=team).exclude(user_id__in=user_ids).delete()
+        existing_ids=set(
+            TeamMembership.objects.filter(team=team).values_list('user_id',flat=True)
+        )
+        TeamMembership.objects.bulk_create(
+            [TeamMembership(team=team,user=u)for u in users if u.id not in existing_ids]
+        )
+    memberships=TeamMembership.objects.filter(team=team).select_related('user')
+    return Response(
+        TeamMembershipSerializer(memberships,many=True).data,
+        status=status.HTTP_200_OK,
+    )
+    
+
+
+    
