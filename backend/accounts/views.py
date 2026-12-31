@@ -1,3 +1,5 @@
+from ast import Return
+from django.views.decorators.csrf import ensure_csrf_cookie
 from django.db import IntegrityError, transaction
 from django.core import paginator
 from django.db.models import query
@@ -69,6 +71,15 @@ class StandardPagination(PageNumberPagination):
     page_size=25
     page_size_query_param='page_size'
     max_page_size=100
+
+# ─────────────────────────────────────────────────────────
+# CSRF
+# ─────────────────────────────────────────────────────────
+@ensure_csrf_cookie
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def csrf_cookie_view(request):
+    return Response(status=status.HTTP_204_NO_CONTENT)
 # ─────────────────────────────────────────────────────────
 # LOGIN
 # ─────────────────────────────────────────────────────────
@@ -100,7 +111,7 @@ def login_view(request):
 
 @api_view(['POST'])
 @permission_classes([IsSessionAuthenticated])
-def logoust_view(request):
+def logout_view(request):
     request.session.flush()
 
     return Response(status=status.HTTP_204_NO_CONTENT)
