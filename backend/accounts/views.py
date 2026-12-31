@@ -258,7 +258,7 @@ def department_list_create_view(request):
 @api_view(['PATCH'])
 @permission_classes([IsSystemAdmin])
 def department_update(request,pk):
-    department=get_object_or_404(Department.objects.select_related('head'),pk=pk)
+    department=get_object_or_404(Department.objects.select_relatedobjects('head'),pk=pk)
     serializer=DepartmentSerializer(department,data=request.data,partial=True)
     serializer.is_valid(raise_exception=True)
     
